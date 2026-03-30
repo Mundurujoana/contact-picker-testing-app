@@ -1,5 +1,10 @@
-import React, { useState } from "react";
-import { FaUser } from "react-icons/fa";
+import React, { useState, useEffect } from "react";
+
+declare global {
+  interface Window {
+    ReactNativeWebView?: { postMessage: (msg: string) => void };
+  }
+}
 
 interface Contact {
   name: string[];
@@ -23,9 +28,35 @@ const App: React.FC = () => {
     alert(`Confirmed contact: ${name}`);
   };
 
-  const handlePickContact = async () => {
-    const nav = navigator as NavigatorWithContacts;
+  // Listens for CONTACT_SELECTED message posted back from React Native
+  useEffect(() => {
+    const handleNativeMessage = (event: MessageEvent) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === "CONTACT_SELECTED") {
+          const phone = (data.phone ?? "").replace(/[\s\-().+]/g, "");
+          if (phone) setName(phone);
+        }
+      } catch {
+        // ignore non-JSON messages
+      }
+    };
 
+    window.addEventListener("message", handleNativeMessage);
+    return () => window.removeEventListener("message", handleNativeMessage);
+  }, []);
+
+  const handlePickContact = async () => {
+    // React Native WebView — delegate to native contact picker
+    if (window.ReactNativeWebView) {
+      window.ReactNativeWebView.postMessage(
+        JSON.stringify({ type: "OPEN_CONTACT_PICKER" }),
+      );
+      return;
+    }
+
+    // Web fallback — use Contacts API
+    const nav = navigator as NavigatorWithContacts;
     if (!nav.contacts || !nav.contacts.select) {
       alert("Contacts API not supported on this device/browser.");
       return;
@@ -50,12 +81,31 @@ const App: React.FC = () => {
     <div className="h-screen flex flex-col justify-center items-center bg-gray-100 px-4">
       <h1 className="text-2xl font-bold mb-6">Select Contact</h1>
 
+      {/* Shows which environment is active */}
+      <p className="text-xs text-gray-400 mb-4">
+        Mode:{" "}
+        <span className="font-semibold text-gray-600">
+          {window.ReactNativeWebView ? "React Native WebView" : "Web Browser"}
+        </span>
+      </p>
+
       <div className="flex items-center w-full max-w-md border rounded-lg shadow-md bg-white overflow-hidden">
         <button
           onClick={handlePickContact}
           className="px-4 py-3 bg-blue-100 hover:bg-blue-200 transition-colors"
+          title="Pick from contacts"
         >
-          <FaUser className="text-blue-600" size={20} />
+          {/* inline svg user icon — no external dep needed */}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className="text-blue-600"
+            width={20}
+            height={20}
+            viewBox="0 0 24 24"
+            fill="currentColor"
+          >
+            <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z" />
+          </svg>
         </button>
         <input
           type="text"
@@ -78,6 +128,25 @@ const App: React.FC = () => {
       >
         Confirm
       </button>
+
+      {/* Simulate RN posting a contact back — for browser testing only */}
+      {!window.ReactNativeWebView && (
+        <button
+          onClick={() => {
+            window.dispatchEvent(
+              new MessageEvent("message", {
+                data: JSON.stringify({
+                  type: "CONTACT_SELECTED",
+                  phone: "0771234567",
+                }),
+              }),
+            );
+          }}
+          className="mt-3 px-4 py-2 bg-gray-300 text-gray-700 text-sm rounded-lg hover:bg-gray-400 transition-colors"
+        >
+          Simulate RN → CONTACT_SELECTED
+        </button>
+      )}
     </div>
   );
 };
